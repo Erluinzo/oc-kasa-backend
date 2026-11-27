@@ -15,6 +15,7 @@
     { "name": "Users" },
     { "name": "Ratings" },
     { "name": "Favorites" },
+    { "name": "Messages" },
     { "name": "Uploads" }
   ],
   "paths": {
@@ -296,6 +297,44 @@
         }
       }
     },
+    "/api/messages": {
+      "get": {
+        "tags": ["Messages"],
+        "summary": "List the conversations of the current user (newest first)",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Conversations", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Conversation" } } } } },
+          "401": { "description": "Authentication required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/messages/{userId}": {
+      "get": {
+        "tags": ["Messages"],
+        "summary": "Messages with another user (oldest first); marks the received ones as read",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "userId", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Id of the other user" }],
+        "responses": {
+          "200": { "description": "The other user and the messages", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConversationDetail" } } } },
+          "400": { "description": "Empty or too long content, bad user id, or own id", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "User not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["Messages"],
+        "summary": "Send a message to another user",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "userId", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Id of the other user" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MessageCreate" } } } },
+        "responses": {
+          "201": { "description": "Message sent", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "400": { "description": "Empty or too long content, bad user id, or own id", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "User not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/uploads/image": {
       "post": {
         "tags": ["Uploads"],
@@ -548,6 +587,43 @@
           "instructions": { "type": "string", "description": "Human-readable guidance on how to use the uploaded image URL next" }
         },
         "required": ["url"]
+      },
+      "Message": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "content": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "from_me": { "type": "boolean", "description": "true when the current user sent it" },
+          "read": { "type": "boolean", "description": "true when the receiver has opened the conversation" }
+        }
+      },
+      "MessageCreate": {
+        "type": "object",
+        "properties": { "content": { "type": "string", "minLength": 1, "maxLength": 2000 } },
+        "required": ["content"]
+      },
+      "Conversation": {
+        "type": "object",
+        "properties": {
+          "user": { "$ref": "#/components/schemas/PropertyHost" },
+          "last_message": {
+            "type": "object",
+            "properties": {
+              "content": { "type": "string" },
+              "created_at": { "type": "string", "format": "date-time" },
+              "from_me": { "type": "boolean" }
+            }
+          },
+          "unread": { "type": "integer", "description": "Messages received and not read yet" }
+        }
+      },
+      "ConversationDetail": {
+        "type": "object",
+        "properties": {
+          "user": { "$ref": "#/components/schemas/PropertyHost" },
+          "messages": { "type": "array", "items": { "$ref": "#/components/schemas/Message" } }
+        }
       }
     }
   }
