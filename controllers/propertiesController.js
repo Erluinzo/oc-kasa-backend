@@ -36,7 +36,13 @@ async function getById(req, res) {
 async function create(req, res) {
   const db = req.app.locals.db;
   try {
-    const created = await createProperty(db, req.body || {});
+    const payload = { ...(req.body || {}) };
+    // Only an admin can choose the host: the others add their own property
+    if (req.user.role !== 'admin') {
+      payload.host_id = req.user.id;
+      delete payload.host;
+    }
+    const created = await createProperty(db, payload);
     res.status(201).json(created);
   } catch (e) {
     const code = statusFromError(e);

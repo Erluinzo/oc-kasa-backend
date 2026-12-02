@@ -16,7 +16,8 @@ router.use(dbReady);
 // Properties
 router.get('/properties', properties.list);
 router.get('/properties/:id', properties.getById);
-router.post('/properties', requireRole(['owner','admin']), properties.create);
+// Any logged-in user can add a property (Kasa front: clients too)
+router.post('/properties', requireAuth, properties.create);
 router.patch('/properties/:id', requireRole(['owner','admin']), properties.update);
 router.delete('/properties/:id', requireRole(['owner','admin']), properties.remove);
 
@@ -41,7 +42,7 @@ router.get('/messages/:userId', requireAuth, messages.getConversation);
 router.post('/messages/:userId', requireAuth, messages.send);
 
 // Uploads
-router.post('/uploads/image', requireRole(['owner','admin']), uploads.uploadImage);
+router.post('/uploads/image', requireAuth, uploads.uploadImage);
 
 // Delete one or multiple uploaded images by filename or URL
 router.delete('/uploads/images', requireRole(['owner','admin']), uploads.deleteImages);
