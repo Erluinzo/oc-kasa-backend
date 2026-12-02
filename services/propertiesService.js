@@ -56,7 +56,7 @@ async function getPropertyDetails(db, id) {
   `, [id]);
   if (!row) return null;
   const base = mapPropertyRow(row);
-  const pictures = await db.allAsync('SELECT url FROM property_pictures WHERE property_id = ?', [id]);
+  const pictures = await db.allAsync('SELECT url FROM property_pictures WHERE property_id = ? ORDER BY id', [id]);
   const equipments = await db.allAsync('SELECT name FROM property_equipments WHERE property_id = ?', [id]);
   const tags = await db.allAsync('SELECT name FROM property_tags WHERE property_id = ?', [id]);
   return {
