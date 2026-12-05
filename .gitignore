@@ -1,2 +1,7 @@
 node_modules
 .idea
+# local database (users, password hashes, messages)
+data/*.sqlite3*
+# images added through the API (users data)
+public/uploads/*
+!public/uploads/.gitkeep

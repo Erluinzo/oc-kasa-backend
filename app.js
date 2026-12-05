@@ -8,6 +8,7 @@ const usersRouter = require('./routes/users');
 const apiRouter = require('./routes/api');
 const authRouter = require('./routes/auth');
 const { initialize } = require('./db');
+const { removeUnusedImages } = require('./controllers/uploadsController');
 
 const app = express();
 
@@ -21,6 +22,9 @@ app.use(express.static(path.join(__dirname, 'public')));
 initialize().then((db) => {
   app.locals.db = db;
   console.log('Database initialized');
+  // Unused uploads: deleted at start, then every hour (unref: the timer does not keep the process alive)
+  removeUnusedImages(db);
+  setInterval(() => removeUnusedImages(db), 60 * 60 * 1000).unref();
 }).catch((err) => {
   console.error('Database initialization failed:', err);
 });

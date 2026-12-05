@@ -33,8 +33,8 @@
                 "required": ["name", "email", "password"],
                 "properties": {
                   "name": { "type": "string" },
-                  "email": { "type": "string", "format": "email" },
-                  "password": { "type": "string", "minLength": 6 },
+                  "email": { "type": "string", "format": "email", "maxLength": 254 },
+                  "password": { "type": "string", "minLength": 8 },
                   "picture": { "type": "string", "nullable": true },
                   "role": { "type": "string", "enum": ["owner", "client"], "default": "client", "description": "Choisir 'owner' ou 'client'. Si omis, 'client' sera utilisé." }
                 }
@@ -99,7 +99,7 @@
       "post": {
         "tags": ["Auth"],
         "summary": "Reset password using a token",
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["token", "password"], "properties": { "token": { "type": "string" }, "password": { "type": "string", "minLength": 6 } } } } } },
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["token", "password"], "properties": { "token": { "type": "string" }, "password": { "type": "string", "minLength": 8 } } } } } },
         "responses": {
           "200": { "description": "Password reset", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Ok" } } } },
           "400": { "description": "Invalid/expired token or validation error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -118,7 +118,7 @@
       "post": {
         "tags": ["Properties"],
         "summary": "Create a property",
-        "description": "Any logged-in user. Except for an admin, the host is always the logged-in user (host_id and host are ignored).",
+        "description": "Any logged-in user. Except for an admin, the host is always the logged-in user (host_id, host and id are ignored), cover and pictures must be addresses given by POST /api/uploads/image (\"/uploads/<file>\" of a file that exists), and the limits of the Kasa form apply: title (100 characters max), description (2000 max), location (108 max), price_per_night (whole number from 1 to 10000) and cover are required; tags: 29 at most, 30 characters max each; equipments: 50 characters max each; pictures: 21 at most. Else 400.",
         "security": [ { "BearerAuth": [] } ],
         "requestBody": {
           "required": true,
@@ -131,7 +131,7 @@
         "responses": {
           "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PropertyDetail" } } } },
           "400": { "description": "Validation error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "401": { "description": "Authentication required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required, or the account of the token was deleted (log in again)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Duplicate id", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -230,7 +230,7 @@
         },
         "responses": {
           "200": { "description": "Updated user", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserPublic" } } } },
-          "400": { "description": "No fields to update / validation error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "400": { "description": "No fields to update / validation error (name: 1 to 101 characters, except for an admin)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Forbidden (self or admin only; only admins can set role=admin)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "User not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -316,9 +316,9 @@
         "parameters": [{ "name": "userId", "in": "path", "required": true, "schema": { "type": "integer" }, "description": "Id of the other user" }],
         "responses": {
           "200": { "description": "The other user and the messages", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConversationDetail" } } } },
-          "400": { "description": "Empty or too long content, bad user id, or own id", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "400": { "description": "Bad user id, or own id", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "User not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "404": { "description": "User not found, or a user who hosts no property and has no conversation with you yet", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       },
       "post": {
@@ -330,8 +330,8 @@
         "responses": {
           "201": { "description": "Message sent", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
           "400": { "description": "Empty or too long content, bad user id, or own id", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "401": { "description": "Authentication required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "User not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "401": { "description": "Authentication required, or the account of the token was deleted (log in again)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "User not found, or a user who hosts no property and has no conversation with you yet", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },
@@ -339,7 +339,7 @@
       "post": {
         "tags": ["Uploads"],
         "summary": "Upload an image and get a URL",
-        "description": "Process: 1) Upload an image to get a public URL. 2) Use the returned URL depending on the purpose: property-cover -> PATCH /api/properties/{id} with {\n\t\"cover\": \"<url>\" }, property-picture -> include the URL in the pictures array when creating a property, user-picture -> PATCH /api/users/{id} with { \"picture\": \"<url>\" }.",
+        "description": "Process: 1) Upload an image to get a public URL. 2) Use the returned URL depending on the purpose: property-cover -> PATCH /api/properties/{id} with {\n\t\"cover\": \"<url>\" }, property-picture -> include the URL in the pictures array when creating a property, user-picture -> PATCH /api/users/{id} with { \"picture\": \"<url>\" }. Use the URL within 1 hour: unused uploads older than 1 hour are deleted.",
         "security": [ { "BearerAuth": [] } ],
         "requestBody": {
           "required": true,
@@ -348,7 +348,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "file": { "type": "string", "format": "binary", "description": "Image file" },
+                  "file": { "type": "string", "format": "binary", "description": "Image file: JPEG, PNG, WebP, AVIF or GIF (checked on its first bytes), 10 MB max" },
                   "purpose": { "type": "string", "enum": ["property-cover", "property-picture", "user-picture", "other"], "description": "Optional: helps the API return tailored instructions" },
                   "property_id": { "type": "string", "description": "Optional: property id when purpose relates to a property (validates existence)" }
                 },
@@ -359,7 +359,7 @@
         },
         "responses": {
           "201": { "description": "Uploaded", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UploadResponse" } } } },
-          "400": { "description": "Validation error (non-image or missing file)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "400": { "description": "Validation error (not a JPEG, PNG, WebP, AVIF or GIF image, or missing file)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Property not found for provided property_id", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Upload not available (multer missing)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }

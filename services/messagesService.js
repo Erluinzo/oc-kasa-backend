@@ -4,13 +4,22 @@ function fail(message, status) {
   const err = new Error(message); err.status = status; return err;
 }
 
-// Checks the other user of a conversation: must exist and not be the current user
+// Checks the other user of a conversation: must exist and not be the current user.
+// Only a host (at least one property) or a user already in a conversation with the current
+// user can be reached: the others answer 404 like an unknown id, so nobody can list the
+// names of all the members by trying every id.
 async function getOtherUser(db, userId, otherId) {
   if (!userId) throw fail('authentication required', 401);
   const id = Number(otherId);
   if (!Number.isInteger(id)) throw fail('user id must be a number', 400);
   if (id === userId) throw fail('you cannot write to yourself', 400);
-  const user = await db.getAsync('SELECT id, name, picture FROM users WHERE id = ?', [id]);
+  const user = await db.getAsync(`
+    SELECT id, name, picture FROM users
+    WHERE id = ? AND (
+      EXISTS (SELECT 1 FROM properties WHERE host_id = users.id)
+      OR EXISTS (SELECT 1 FROM messages WHERE (sender_id = ? AND receiver_id = users.id) OR (sender_id = users.id AND receiver_id = ?))
+    )
+  `, [id, userId, userId]);
   if (!user) throw fail('User not found', 404);
   return user;
 }

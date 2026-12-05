@@ -41,6 +41,11 @@ async function update(req, res) {
   const db = req.app.locals.db;
   try {
     const allowAdminRole = req.user && req.user.role === 'admin';
+    // Kasa account names: first name + space + last name (50 letters each)
+    const { name } = req.body || {};
+    if (!allowAdminRole && name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 101)) {
+      return res.status(400).json({ error: 'name must be a text of 1 to 101 characters' });
+    }
     const updated = await updateUser(db, req.params.id, req.body || {}, { allowAdminRole });
     res.json(updated);
   } catch (e) {

@@ -139,6 +139,14 @@ async function initSchema(db) {
     // ignore
   }
 
+  // One account per email whatever the case ("A@x.fr" = "a@x.fr"), even for two sign-ups at
+  // the same moment. Fails on an old DB that already has such a pair: the server still starts
+  try {
+    await db.runAsync('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users(lower(email))');
+  } catch (e) {
+    console.error('Email index not created (same email twice with other capitals?):', e.message);
+  }
+
   // Ensure slug column exists and is populated for properties
   try {
     const pcols = await db.allAsync("PRAGMA table_info('properties')");

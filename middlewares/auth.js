@@ -1,6 +1,13 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'change-me-in-prod';
+// Secret that signs the tokens (also used by services/authService.js). Without JWT_SECRET a
+// random secret is made at each start: never a public default, but logins end at each restart
+let JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  JWT_SECRET = crypto.randomBytes(32).toString('hex');
+  console.warn('JWT_SECRET is not set: a random secret is used, so every login ends when the server restarts. Set JWT_SECRET online.');
+}
 
 function authenticate(req, res, next) {
   const auth = req.headers['authorization'] || '';
@@ -52,4 +59,4 @@ function requireSelfOrAdmin(param = 'id') {
   };
 }
 
-module.exports = { authenticate, requireAuth, requireAdmin, requireRole, requireSelfOrAdmin };
+module.exports = { JWT_SECRET, authenticate, requireAuth, requireAdmin, requireRole, requireSelfOrAdmin };

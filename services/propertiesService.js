@@ -106,28 +106,47 @@ async function createProperty(db, payload) {
     throw err;
   }
 
-  const newId = id || genId();
+  let newId = id || genId();
   const base = slugify(title);
-  const uniqueSlug = await ensureUniqueSlug(db, base);
-  await db.runAsync(
-    'INSERT INTO properties(id, title, slug, description, cover, location, host_id, price_per_night) VALUES (?,?,?,?,?,?,?,?)',
-    [newId, title, uniqueSlug, description, cover, location, resolvedHostId, price]
-  );
+  // Two properties with the same title sent at the same time can get the same free slug:
+  // the second insert fails on the UNIQUE slug, so it tries again with the next free one.
+  // A random id can also be taken already: it tries again with a new one
+  for (let tries = 1; ; tries++) {
+    const uniqueSlug = await ensureUniqueSlug(db, base);
+    try {
+      await db.runAsync(
+        'INSERT INTO properties(id, title, slug, description, cover, location, host_id, price_per_night) VALUES (?,?,?,?,?,?,?,?)',
+        [newId, title, uniqueSlug, description, cover, location, resolvedHostId, price]
+      );
+      break;
+    } catch (e) {
+      const idTaken = !id && /UNIQUE.*properties\.id/i.test(e.message);
+      if (tries === 3 || !(idTaken || /UNIQUE.*properties\.slug/i.test(e.message))) throw e;
+      if (idTaken) newId = genId();
+    }
+  }
 
-  if (Array.isArray(pictures)) {
-    for (const url of pictures) {
-      if (url) await db.runAsync('INSERT OR IGNORE INTO property_pictures(property_id, url) VALUES (?,?)', [newId, url]);
+  // No transaction (the requests share one SQLite connection, a transaction would also hold
+  // their queries): if a list fails, the property is deleted (CASCADE removes its lists)
+  try {
+    if (Array.isArray(pictures)) {
+      for (const url of pictures) {
+        if (url) await db.runAsync('INSERT OR IGNORE INTO property_pictures(property_id, url) VALUES (?,?)', [newId, url]);
+      }
     }
-  }
-  if (Array.isArray(equipments)) {
-    for (const name of equipments) {
-      if (name) await db.runAsync('INSERT OR IGNORE INTO property_equipments(property_id, name) VALUES (?,?)', [newId, name]);
+    if (Array.isArray(equipments)) {
+      for (const name of equipments) {
+        if (name) await db.runAsync('INSERT OR IGNORE INTO property_equipments(property_id, name) VALUES (?,?)', [newId, name]);
+      }
     }
-  }
-  if (Array.isArray(tags)) {
-    for (const name of tags) {
-      if (name) await db.runAsync('INSERT OR IGNORE INTO property_tags(property_id, name) VALUES (?,?)', [newId, name]);
+    if (Array.isArray(tags)) {
+      for (const name of tags) {
+        if (name) await db.runAsync('INSERT OR IGNORE INTO property_tags(property_id, name) VALUES (?,?)', [newId, name]);
+      }
     }
+  } catch (e) {
+    await db.runAsync('DELETE FROM properties WHERE id = ?', [newId]).catch(() => {});
+    throw e;
   }
 
   return await getPropertyDetails(db, newId);

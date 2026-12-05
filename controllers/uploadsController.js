@@ -1,6 +1,32 @@
 const path = require('path');
 const fs = require('fs');
 
+// Image types kept, with the file end used to save them (no SVG: it can hold a script)
+const IMAGE_TYPES = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/avif': '.avif',
+  'image/gif': '.gif',
+};
+
+// Image type read from the first bytes of a file (the type sent by the client can be anything)
+function realType(head) {
+  const s = head.toString('latin1');
+  if (s.startsWith('\xFF\xD8\xFF')) return 'image/jpeg';
+  if (s.startsWith('\x89PNG')) return 'image/png';
+  if (s.startsWith('GIF8')) return 'image/gif';
+  if (s.startsWith('RIFF') && s.slice(8, 12) === 'WEBP') return 'image/webp';
+  if (s.slice(4, 8) === 'ftyp') {
+    // Main brand avif, or a general image brand (mif1, msf1) with avif in the compatible brands
+    // (4 letters each, after the 4-byte version, until the end of the "ftyp" box)
+    const brand = s.slice(8, 12);
+    const brands = s.slice(16, head.readUInt32BE(0)).match(/[^]{4}/g) || [];
+    if (['avif', 'avis'].includes(brand) || (['mif1', 'msf1'].includes(brand) && brands.includes('avif'))) return 'image/avif';
+  }
+  return null;
+}
+
 async function uploadImage(req, res) {
   let multer;
   try {
@@ -14,20 +40,40 @@ async function uploadImage(req, res) {
   const storage = multer.diskStorage({
     destination: function (req, file, cb) { cb(null, uploadDir); },
     filename: function (req, file, cb) {
-      const ext = path.extname(file && file.originalname ? file.originalname : '').toLowerCase();
+      // The file end comes from the checked type, not from the name sent by the client
+      const ext = IMAGE_TYPES[file.mimetype];
       const base = Date.now() + '-' + Math.random().toString(16).slice(2, 10);
       cb(null, base + ext);
     }
   });
   const fileFilter = function (req, file, cb) {
-    if (file && file.mimetype && file.mimetype.startsWith('image/')) return cb(null, true);
-    cb(new Error('Only image files are allowed'));
+    if (file && Object.hasOwn(IMAGE_TYPES, file.mimetype)) return cb(null, true);
+    cb(new Error('Only JPEG, PNG, WebP, AVIF or GIF images are allowed'));
   };
-  const upload = multer({ storage, fileFilter, limits: { fileSize: 10 * 1024 * 1024 } }).single('file');
+  // One image of 10 MB at most and a few short text fields (purpose, property_id)
+  const limits = { fileSize: 10 * 1024 * 1024, files: 1, fields: 5, fieldSize: 1024 };
+  const upload = multer({ storage, fileFilter, limits }).single('file');
 
   upload(req, res, async function (err) {
     if (err) return res.status(400).json({ error: err.message });
     if (!req.file) return res.status(400).json({ error: 'file is required (field name "file")' });
+
+    // The first bytes must give the same type as the client, else the file is removed
+    try {
+      const file = await fs.promises.open(req.file.path, 'r');
+      // 64 bytes: enough for the AVIF brands
+      const { buffer } = await file.read(Buffer.alloc(64), 0, 64, 0);
+      await file.close();
+      if (realType(buffer) !== req.file.mimetype) {
+        await fs.promises.unlink(req.file.path);
+        return res.status(400).json({ error: 'Only JPEG, PNG, WebP, AVIF or GIF images are allowed' });
+      }
+    } catch (e) {
+      // The file could not be checked: it is not kept
+      console.error(e);
+      await fs.promises.unlink(req.file.path).catch(() => {});
+      return res.status(500).json({ error: 'Upload check failed' });
+    }
 
     // Optional metadata to clarify the intent of this image
     const purpose = (req.body && String(req.body.purpose || '').toLowerCase()) || null; // property-cover | property-picture | user-picture | other
@@ -46,18 +92,19 @@ async function uploadImage(req, res) {
 
     // Build a simple guidance message for the client
     const publicUrl = '/uploads/' + req.file.filename;
-    let instructions = 'Upload successful. Use the returned URL where appropriate.';
+    // Unused uploads are deleted after 1 hour (removeUnusedImages)
+    let instructions = 'Upload successful. Use the returned URL within 1 hour.';
     if (purpose === 'property-cover') {
       instructions = propertyId
-        ? `Set as cover: PATCH /api/properties/${propertyId} with { "cover": "${publicUrl}" }`
-        : 'Set as cover of a property by PATCH /api/properties/{id} with { "cover": "<url>" }';
+        ? `Set as cover within 1 hour: PATCH /api/properties/${propertyId} with { "cover": "${publicUrl}" }`
+        : 'Set as cover of a property within 1 hour by PATCH /api/properties/{id} with { "cover": "<url>" }';
     } else if (purpose === 'property-picture') {
       instructions = propertyId
-        ? 'Add to gallery when creating/updating property data. Currently, pictures are provided when creating a property: include the URL in the pictures array.'
-        : 'Include the URL in the "pictures" array when creating a property.';
+        ? 'Add to gallery when creating/updating property data within 1 hour. Currently, pictures are provided when creating a property: include the URL in the pictures array.'
+        : 'Include the URL in the "pictures" array when creating a property, within 1 hour.';
     } else if (purpose === 'user-picture') {
       const userId = req.user && req.user.id ? String(req.user.id) : '{yourUserId}';
-      instructions = `Set as user picture: PATCH /api/users/${userId} with { "picture": "${publicUrl}" } (self or admin)`;
+      instructions = `Set as user picture within 1 hour: PATCH /api/users/${userId} with { "picture": "${publicUrl}" } (self or admin)`;
     }
 
     res.status(201).json({
@@ -143,4 +190,31 @@ async function deleteImages(req, res) {
   return res.status(status).json({ ok: errors.length === 0, deleted, not_found, errors, results });
 }
 
-module.exports = { uploadImage, deleteImages };
+// Deletes the uploaded images that no property and no user uses (a form that failed after its
+// uploads, a replaced profile photo). Only files older than 1 hour: a form being sent uploads
+// its images first and uses them a moment later
+async function removeUnusedImages(db) {
+  const uploadDir = path.join(__dirname, '..', 'public', 'uploads');
+  try {
+    const rows = await db.allAsync(
+      'SELECT cover AS url FROM properties UNION SELECT url FROM property_pictures UNION SELECT picture FROM users'
+    );
+    // Compared by file name (the part after the last "/uploads/"): a full address
+    // ("https://site/uploads/x.jpg") also uses the file
+    const used = new Set(rows.map(r => String(r.url).split('/uploads/').pop()));
+    let count = 0;
+    for (const name of await fs.promises.readdir(uploadDir)) {
+      if (name === '.gitkeep' || used.has(name)) continue;
+      const full = path.join(uploadDir, name);
+      const { mtimeMs } = await fs.promises.stat(full);
+      if (Date.now() - mtimeMs < 60 * 60 * 1000) continue;
+      await fs.promises.unlink(full);
+      count++;
+    }
+    console.log(`Unused uploads deleted: ${count}`);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+module.exports = { IMAGE_TYPES, uploadImage, deleteImages, removeUnusedImages };
